@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebGIS Sekolah dan Pariwisata Kota Bitung</title>
+    <link rel="icon" type="image/svg+xml" href="assets/icons/favicon.svg">
+
+    <!-- Leaflet CSS -->
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin=""
+    >
+
+    <!-- Stylesheet Utama -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <header class="app-header">
+        <div class="header-content">
+            <h1>WebGIS Sekolah dan Pariwisata</h1>
+            <p>Informasi Persebaran Sekolah dan Objek Pariwisata di Kota Bitung, Sulawesi Utara</p>
+        </div>
+    </header>
+
+    <main class="app-main">
+        <aside class="sidebar" aria-label="Panel Kontrol dan Informasi">
+            <!-- Panel Pencarian Berdasarkan Nama Objek -->
+            <section class="panel-card" aria-labelledby="search-heading">
+                <h2 id="search-heading" class="panel-title">Pencarian Objek</h2>
+                <p class="panel-subtitle">Cari sekolah atau objek pariwisata berdasarkan nama:</p>
+
+                <div class="search-box">
+                    <input
+                        type="text"
+                        id="search-input"
+                        class="search-input"
+                        placeholder="Ketik nama objek..."
+                        autocomplete="off"
+                        aria-label="Cari berdasarkan nama objek"
+                    >
+                    <button
+                        type="button"
+                        id="search-clear"
+                        class="search-clear"
+                        aria-label="Hapus kata kunci pencarian"
+                        title="Hapus pencarian"
+                        hidden
+                    >
+                        &times;
+                    </button>
+                </div>
+
+                <ul id="search-results" class="search-results" aria-label="Daftar hasil pencarian" hidden></ul>
+                <p id="search-empty" class="search-empty" hidden>Tidak ada objek yang cocok dengan pencarian.</p>
+            </section>
+
+            <!-- Panel Filter Kategori -->
+            <section class="panel-card" aria-labelledby="filter-heading">
+                <h2 id="filter-heading" class="panel-title">Filter Kategori</h2>
+                <p class="panel-subtitle">Pilih kategori objek yang ingin ditampilkan pada peta:</p>
+
+                <div class="filter-buttons" role="group" aria-label="Filter kategori objek">
+                    <button
+                        type="button"
+                        class="filter-btn active"
+                        data-category="Semua"
+                        aria-pressed="true"
+                    >
+                        Semua
+                    </button>
+                    <button
+                        type="button"
+                        class="filter-btn filter-btn-sekolah"
+                        data-category="Sekolah"
+                        aria-pressed="false"
+                    >
+                        <span class="filter-dot dot-sekolah" aria-hidden="true"></span>
+                        Sekolah
+                    </button>
+                    <button
+                        type="button"
+                        class="filter-btn filter-btn-pariwisata"
+                        data-category="Pariwisata"
+                        aria-pressed="false"
+                    >
+                        <span class="filter-dot dot-pariwisata" aria-hidden="true"></span>
+                        Pariwisata
+                    </button>
+                </div>
+
+                <p id="filter-status" class="filter-status">Memuat data objek...</p>
+            </section>
+
+            <!-- Panel Informasi Wilayah dan Dataset -->
+            <section class="panel-card" aria-labelledby="info-heading">
+                <h2 id="info-heading" class="panel-title">Informasi Peta</h2>
+
+                <div class="stat-grid">
+                    <div class="stat-box stat-sekolah">
+                        <span class="stat-label">Objek Sekolah</span>
+                        <strong id="count-sekolah" class="stat-value">-</strong>
+                    </div>
+                    <div class="stat-box stat-pariwisata">
+                        <span class="stat-label">Objek Pariwisata</span>
+                        <strong id="count-pariwisata" class="stat-value">-</strong>
+                    </div>
+                </div>
+
+                <dl class="info-list">
+                    <div class="info-item">
+                        <dt>Wilayah Pemetaan</dt>
+                        <dd id="info-wilayah">Kota Bitung, Sulawesi Utara</dd>
+                    </div>
+                    <div class="info-item">
+                        <dt>Total Objek</dt>
+                        <dd id="count-total">-</dd>
+                    </div>
+                    <div class="info-item">
+                        <dt>Sumber Data</dt>
+                        <dd id="info-sumber">-</dd>
+                    </div>
+                    <div class="info-item">
+                        <dt>Tahun Pengumpulan</dt>
+                        <dd id="info-tahun">-</dd>
+                    </div>
+                </dl>
+            </section>
+        </aside>
+
+        <section class="map-section" aria-label="Peta Interaktif Sekolah dan Pariwisata">
+            <div id="map"></div>
+            <div id="map-error" class="map-error" role="alert" hidden></div>
+        </section>
+    </main>
+
+    <footer class="app-footer">
+        <p>Kelompok 5 &bull; WebGIS Persebaran Sekolah dan Pariwisata Kota Bitung &bull; Peta Dasar OpenStreetMap &amp; Leaflet.js</p>
+    </footer>
+
+    <!-- Leaflet JavaScript -->
+    <script
+        src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin=""
+    ></script>
+
+    <!-- Logika Utama WebGIS -->
+    <script src="js/script.js"></script>
+</body>
+</html>
