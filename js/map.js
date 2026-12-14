@@ -474,6 +474,13 @@ export function openStandaloneFeaturePopup(feature, latlng) {
             .setContent(createPopupContent(feature.properties || {}, latlng, feature._spatialMeta))
             .openOn(map);
 
+        state.activePopupObject = { feature, latlng: L.latLng(latlng) };
+        popup.on("remove", function () {
+            if (state.activePopupObject && state.activePopupObject.feature === feature) {
+                state.activePopupObject = null;
+            }
+        });
+
         const popupEl = popup.getElement();
         if (popupEl) {
             const detailBtn = popupEl.querySelector("[data-open-detail-btn]");

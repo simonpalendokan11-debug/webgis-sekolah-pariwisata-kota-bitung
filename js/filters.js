@@ -387,6 +387,7 @@ export function renderSchoolTourismLayer(
             });
 
             layer.on("popupopen", function (ev) {
+                state.activePopupObject = { feature, latlng: layer.getLatLng() };
                 const popupEl = ev.popup && ev.popup.getElement();
                 if (!popupEl) return;
                 const detailBtn = popupEl.querySelector("[data-open-detail-btn]");
@@ -395,6 +396,12 @@ export function renderSchoolTourismLayer(
                         map.closePopup();
                         openObjectDetailPanel(feature, layer.getLatLng());
                     });
+                }
+            });
+
+            layer.on("popupclose", function () {
+                if (state.activePopupObject && state.activePopupObject.feature === feature) {
+                    state.activePopupObject = null;
                 }
             });
         }

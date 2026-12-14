@@ -9,9 +9,13 @@
 import {
     MAP_CENTER,
     MAP_ZOOM,
+    THEMATIC_CONFIG,
+    SUBCATEGORY_STYLES,
+    SUBCATEGORY_ORDER,
     state,
     appHooks,
     debounce,
+    getSubCategoryStyle,
     escapeHtml,
     formatValue,
     buildGoogleMapsRouteUrl,
@@ -22,6 +26,7 @@ import {
     baseMaps,
     layersControl,
     userLocationGroup,
+    createPinSvg,
     focusObjectOnMap,
     closeObjectDetailPanel
 } from "./map.js";
@@ -462,19 +467,244 @@ export function initDetailPanelAndPrintTools() {
         });
     }
 
-    function handlePrintMap() {
+    function buildPrintLegendGroupHtml(keys) {
+        return keys
+            .map(key => {
+                const st = SUBCATEGORY_STYLES[key];
+                if (!st) return "";
+                return `
+                    <span class="print-legend-item">
+                        <span class="print-legend-pin" aria-hidden="true">${createPinSvg(st, 15, 19)}</span>
+                        <span>${escapeHtml(st.label)}</span>
+                    </span>
+                `;
+            })
+            .join("");
+    }
+
+    function buildPrintSelectedObjectHtml(focusedObject) {
+        if (!focusedObject || !focusedObject.feature) {
+            return "";
+        }
+        const p = focusedObject.feature.properties || {};
+        const coords =
+            (focusedObject.feature.geometry && focusedObject.feature.geometry.coordinates) || [];
+        const latlng = focusedObject.latlng
+            ? L.latLng(focusedObject.latlng)
+            : coords.length >= 2
+                ? L.latLng(coords[1], coords[0])
+                : null;
+        const subStyle = getSubCategoryStyle(p.SUB_KAT, p.KATEGORI);
+        const coordText = latlng
+            ? `${latlng.lat.toFixed(6)}, ${latlng.lng.toFixed(6)}`
+            : "Tidak tersedia";
+        const wilayahParts = [
+            p.DESA_KEL ? String(p.DESA_KEL).trim() : "",
+            p.KECAMATAN ? `Kec. ${String(p.KECAMATAN).trim()}` : ""
+        ].filter(Boolean);
+
+        return `
+            <div class="print-selected-object">
+                <span class="print-selected-pin" aria-hidden="true">${createPinSvg(subStyle, 22, 28)}</span>
+                <div class="print-selected-body">
+                    <div class="print-selected-top">
+                        <span class="print-selected-label">Objek Terpilih</span>
+                        <strong class="print-selected-name">${formatValue(p.NAMA_OBJ)}</strong>
+                        <span class="print-selected-badge" style="background-color:${subStyle.color};">${formatValue(p.KATEGORI)} &bull; ${formatValue(p.SUB_KAT)}</span>
+                    </div>
+                    <div class="print-selected-details">
+                        <span><strong>Alamat:</strong> ${formatValue(p.ALAMAT)}</span>
+                        <span><strong>Wilayah:</strong> ${wilayahParts.length > 0 ? escapeHtml(wilayahParts.join(", ")) : "Tidak tersedia"}</span>
+                        <span><strong>Koordinat:</strong> ${escapeHtml(coordText)}</span>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    function buildPrintSheetHtml(mapDataUrl, focusedObject = null) {
+        const tanggalStr = new Date().toLocaleDateString("id-ID", {
+            day: "2-digit",
+            month: "long",
+            year: "numeric"
+        });
+        const totalObj = state.renderedEntries.length;
+        const filterDesc = appHooks.getActiveFilterDescription();
+        const selectedObjectHtml = buildPrintSelectedObjectHtml(focusedObject);
+        const thematicCfg = THEMATIC_CONFIG[state.currentThematicMode];
+        const thematicHtml = thematicCfg
+            ? `
+                <div class="print-legend-row print-legend-thematic">
+                    <span class="print-legend-group-title">${escapeHtml(thematicCfg.title)}:</span>
+                    ${thematicCfg.grades
+                        .map(
+                            g => `
+                            <span class="print-legend-item">
+                                <span class="print-legend-swatch" style="background-color:${g.color};"></span>
+                                <span>${escapeHtml(g.label)}</span>
+                            </span>
+                        `
+                        )
+                        .join("")}
+                </div>
+            `
+            : "";
+
+        return `
+            <header class="print-sheet-header">
+                <div>
+                    <h1 class="print-sheet-title">Peta Persebaran Sekolah dan Pariwisata Kota Bitung</h1>
+                    <p class="print-sheet-meta">
+                        Filter Aktif: <strong>${escapeHtml(filterDesc)}</strong> &bull;
+                        Menampilkan <strong>${totalObj} objek</strong>
+                    </p>
+                </div>
+                <div class="print-sheet-date">
+                    <span>Sulawesi Utara</span>
+                    <span>Dicetak: ${escapeHtml(tanggalStr)}</span>
+                </div>
+            </header>
+
+            ${selectedObjectHtml}
+
+            <div class="print-sheet-map-frame">
+                <img src="${mapDataUrl}" alt="Peta WebGIS Kota Bitung" class="print-sheet-map-img" />
+            </div>
+
+            <div class="print-sheet-legend">
+                <div class="print-legend-row">
+                    <span class="print-legend-group-title">Sekolah:</span>
+                    ${buildPrintLegendGroupHtml(SUBCATEGORY_ORDER.Sekolah)}
+                </div>
+                <div class="print-legend-row">
+                    <span class="print-legend-group-title">Pariwisata:</span>
+                    ${buildPrintLegendGroupHtml(SUBCATEGORY_ORDER.Pariwisata)}
+                    <span class="print-legend-sep">|</span>
+                    <span class="print-legend-item">
+                        <span class="legend-line legend-line-kecamatan"></span>
+                        <span>Batas Kecamatan</span>
+                    </span>
+                    <span class="print-legend-item">
+                        <span class="legend-line legend-line-kabupaten"></span>
+                        <span>Batas Kabupaten</span>
+                    </span>
+                </div>
+                ${thematicHtml}
+            </div>
+
+            <footer class="print-sheet-footer">
+                <span>Kelompok 5 &bull; WebGIS Persebaran Sekolah dan Pariwisata Kota Bitung</span>
+                <span>CRS: WGS 84 (EPSG:4326) &bull; Leaflet.js &amp; OpenStreetMap</span>
+            </footer>
+        `;
+    }
+
+    let isPreparingPrint = false;
+    let savedPrintView = null;
+
+    window.addEventListener("beforeprint", function () {
+        if (document.body.classList.contains("has-print-snapshot")) return;
+        savedPrintView = { center: map.getCenter(), zoom: map.getZoom() };
+        map.closePopup();
+        map.invalidateSize({ animate: false });
+        map.setView(savedPrintView.center, savedPrintView.zoom, { animate: false });
+    });
+
+    window.addEventListener("afterprint", function () {
+        if (document.body.classList.contains("has-print-snapshot")) {
+            document.body.classList.remove("has-print-snapshot");
+            const printSheet = document.getElementById("print-map-sheet");
+            if (printSheet) {
+                printSheet.innerHTML = "";
+            }
+        }
+        if (savedPrintView) {
+            const viewToRestore = savedPrintView;
+            savedPrintView = null;
+            setTimeout(() => {
+                map.invalidateSize({ animate: false });
+                map.setView(viewToRestore.center, viewToRestore.zoom, { animate: false });
+            }, 120);
+        }
+    });
+
+    async function handlePrintMap() {
+        if (isPreparingPrint) return;
+        isPreparingPrint = true;
+
+        // Simpan info objek yang sedang dibuka popup/panel detailnya sebelum ditutup untuk cetak bersih
+        const focusedObject = state.selectedDetailObject || state.activePopupObject || null;
+
         closeObjectDetailPanel();
-        const needsViewSwitch = state.currentMainView !== "peta" && state.currentMainView !== "analisis";
+        map.closePopup();
+
+        const previousView = state.currentMainView;
+        const needsViewSwitch = previousView !== "peta" && previousView !== "analisis";
+        const drawer = document.getElementById("location-list-drawer");
+        const wasDrawerOpen = drawer ? !drawer.hidden : false;
+        if (drawer) drawer.hidden = true;
+
         if (needsViewSwitch) {
             switchMainView("peta");
+            await new Promise(resolve => setTimeout(resolve, 650));
+            map.invalidateSize({ animate: false });
+            await new Promise(resolve => setTimeout(resolve, 250));
         }
-        setTimeout(
-            function () {
-                map.invalidateSize();
-                setTimeout(() => window.print(), needsViewSwitch ? 650 : 150);
-            },
-            needsViewSwitch ? 200 : 60
-        );
+
+        const mapEl = document.getElementById("map");
+        const printSheet = document.getElementById("print-map-sheet");
+        let snapshotReady = false;
+
+        if (mapEl && printSheet && typeof window.html2canvas === "function") {
+            showToast("Menyiapkan pratinjau cetak peta...");
+            try {
+                const canvas = await window.html2canvas(mapEl, {
+                    useCORS: true,
+                    allowTaint: false,
+                    scale: 1.8,
+                    logging: false,
+                    ignoreElements: el =>
+                        el.classList &&
+                        (el.classList.contains("leaflet-control-zoom") ||
+                            el.classList.contains("leaflet-control-layers") ||
+                            el.classList.contains("leaflet-tooltip") ||
+                            el.classList.contains("leaflet-tooltip-pane") ||
+                            el.classList.contains("map-floating-tools") ||
+                            el.classList.contains("basemap-quick-switcher") ||
+                            el.classList.contains("map-legend") ||
+                            el.classList.contains("map-coords") ||
+                            el.classList.contains("analysis-mode-banner"))
+                });
+
+                const mapDataUrl = canvas.toDataURL("image/png");
+                printSheet.innerHTML = buildPrintSheetHtml(mapDataUrl, focusedObject);
+
+                const imgEl = printSheet.querySelector(".print-sheet-map-img");
+                if (imgEl && typeof imgEl.decode === "function") {
+                    await imgEl.decode().catch(() => {});
+                }
+
+                document.body.classList.add("has-print-snapshot");
+                snapshotReady = true;
+            } catch (err) {
+                console.warn("Tangkapan peta cetak beralih ke mode cetak langsung:", err);
+                document.body.classList.remove("has-print-snapshot");
+            }
+        }
+
+        if (!snapshotReady) {
+            map.invalidateSize({ animate: false });
+        }
+
+        setTimeout(() => {
+            window.print();
+            if (needsViewSwitch) {
+                switchMainView(previousView);
+            } else if (drawer && wasDrawerOpen) {
+                drawer.hidden = false;
+            }
+            isPreparingPrint = false;
+        }, 120);
     }
 
     if (mapPrintBtn) mapPrintBtn.addEventListener("click", handlePrintMap);

@@ -8,6 +8,7 @@
 import {
     state,
     debounce,
+    getSubCategoryStyle,
     escapeHtml,
     formatValue,
     formatDistance,
@@ -237,19 +238,14 @@ export function runBufferAnalysis(latlng, centerLabel, radiusMeters) {
         } else {
             insideObjects.forEach(item => {
                 const p = item.feature.properties || {};
-                const dotClass =
-                    p.KATEGORI === "Sekolah"
-                        ? "dot-sekolah"
-                        : p.KATEGORI === "Pariwisata"
-                            ? "dot-pariwisata"
-                            : "";
+                const subStyle = getSubCategoryStyle(p.SUB_KAT, p.KATEGORI);
 
                 const li = document.createElement("li");
                 const btn = document.createElement("button");
                 btn.type = "button";
                 btn.className = "search-result-btn";
                 btn.innerHTML = `
-                    <span class="filter-dot ${dotClass}" aria-hidden="true"></span>
+                    <span class="filter-dot" style="background-color:${subStyle.color};" aria-hidden="true"></span>
                     <span class="search-result-text">
                         <span class="search-result-name">${formatValue(p.NAMA_OBJ)}</span>
                         <span class="search-result-meta">${formatDistance(item.distance)} &bull; ${formatValue(p.SUB_KAT)}</span>
@@ -478,12 +474,7 @@ export function runNearestAnalysis(originLatLng, originLabel, targetCategory = "
         listEl.innerHTML = "";
         topFive.forEach((item, idx) => {
             const p = item.feature.properties || {};
-            const dotClass =
-                p.KATEGORI === "Sekolah"
-                    ? "dot-sekolah"
-                    : p.KATEGORI === "Pariwisata"
-                        ? "dot-pariwisata"
-                        : "";
+            const subStyle = getSubCategoryStyle(p.SUB_KAT, p.KATEGORI);
             const routeUrl = buildGoogleMapsRouteUrl(item.latlng.lat, item.latlng.lng);
 
             const li = document.createElement("li");
@@ -491,7 +482,7 @@ export function runNearestAnalysis(originLatLng, originLabel, targetCategory = "
             btn.type = "button";
             btn.className = "search-result-btn";
             btn.innerHTML = `
-                <span class="filter-dot ${dotClass}" aria-hidden="true"></span>
+                <span class="filter-dot" style="background-color:${subStyle.color};" aria-hidden="true"></span>
                 <span class="nearest-item-wrap">
                     <span class="search-result-text">
                         <span class="search-result-name">#${idx + 1} ${formatValue(p.NAMA_OBJ)}</span>

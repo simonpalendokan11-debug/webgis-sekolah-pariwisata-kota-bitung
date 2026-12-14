@@ -175,6 +175,7 @@ export const state = {
     lastDistanceSummary: null,
     lastNearestSummary: null,
     lastUserLocation: null,
+    activePopupObject: null,
     selectedDetailObject: null,
 
     // State Dashboard & Navigasi Portal

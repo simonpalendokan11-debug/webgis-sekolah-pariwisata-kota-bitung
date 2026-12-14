@@ -205,9 +205,14 @@ export async function exportReportToPDF() {
                     logging: false,
                     ignoreElements: el =>
                         el.classList &&
-                        (el.classList.contains("leaflet-control-layers") ||
+                        (el.classList.contains("leaflet-control-zoom") ||
+                            el.classList.contains("leaflet-control-layers") ||
+                            el.classList.contains("leaflet-tooltip") ||
+                            el.classList.contains("leaflet-tooltip-pane") ||
                             el.classList.contains("map-floating-tools") ||
-                            el.classList.contains("basemap-quick-switcher"))
+                            el.classList.contains("basemap-quick-switcher") ||
+                            el.classList.contains("map-coords") ||
+                            el.classList.contains("analysis-mode-banner"))
                 });
                 mapImageDataUrl = canvas.toDataURL("image/jpeg", 0.85);
             }
