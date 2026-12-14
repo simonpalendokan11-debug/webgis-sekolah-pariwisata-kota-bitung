@@ -2684,6 +2684,41 @@ html[data-theme="dark"] .basemap-switcher-btn {
     display: none;
 }
 
+.legend-body {
+    max-height: min(56vh, 390px);
+    overflow-y: auto;
+    padding-right: 0.15rem;
+}
+
+.legend-subgrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.24rem 0.65rem;
+    margin-bottom: 0.25rem;
+}
+
+.legend-pin-item {
+    margin-bottom: 0;
+    gap: 0.36rem;
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.legend-pin-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 21px;
+    flex-shrink: 0;
+}
+
+.legend-pin-icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
 .map-legend h3 {
     font-size: 0.72rem;
     font-weight: 800;
@@ -2767,6 +2802,28 @@ html[data-theme="dark"] .basemap-switcher-btn {
 .custom-point-marker {
     background: transparent;
     border: none;
+}
+
+.point-pin-wrap {
+    width: 30px;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.32));
+    transform-origin: center 84%;
+    transition: transform 0.16s ease, filter 0.16s ease;
+}
+
+.point-pin-wrap svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.custom-point-marker:hover .point-pin-wrap {
+    transform: scale(1.18) translateY(-2px);
+    filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.42));
 }
 
 .point-dot {
@@ -3001,6 +3058,30 @@ html[data-theme="dark"] .basemap-switcher-btn {
     margin-top: 0.65rem;
     padding-top: 0.6rem;
     border-top: 1px solid var(--color-border);
+}
+
+.popup-border-note,
+.detail-border-note {
+    margin-top: 0.55rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 8px;
+    border-left: 3px solid #d97706;
+    background-color: #fffbeb;
+    color: #92400e;
+    font-size: 0.72rem;
+    line-height: 1.42;
+}
+
+.detail-border-note {
+    margin-top: 0.65rem;
+    margin-bottom: 0.25rem;
+}
+
+html[data-theme="dark"] .popup-border-note,
+html[data-theme="dark"] .detail-border-note {
+    background-color: rgba(217, 119, 6, 0.16);
+    border-left-color: #f59e0b;
+    color: #fde68a;
 }
 
 .popup-route-btn {

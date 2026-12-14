@@ -7,6 +7,7 @@ import {
     state,
     appHooks,
     debounce,
+    getSubCategoryStyle,
     formatValue,
     showToast
 } from "./config.js";
@@ -105,20 +106,14 @@ export function renderSearchResults() {
 
     state.renderedEntries.forEach(entry => {
         const props = entry.feature.properties || {};
-        const kategori = props.KATEGORI;
-        const dotClass =
-            kategori === "Sekolah"
-                ? "dot-sekolah"
-                : kategori === "Pariwisata"
-                    ? "dot-pariwisata"
-                    : "";
+        const subStyle = getSubCategoryStyle(props.SUB_KAT, props.KATEGORI);
 
         const li = document.createElement("li");
         const button = document.createElement("button");
         button.type = "button";
         button.className = "search-result-btn";
         button.innerHTML = `
-            <span class="filter-dot ${dotClass}" aria-hidden="true"></span>
+            <span class="filter-dot" style="background-color:${subStyle.color};" aria-hidden="true"></span>
             <span class="search-result-text">
                 <span class="search-result-name">${formatValue(props.NAMA_OBJ)}</span>
                 <span class="search-result-meta">${formatValue(props.SUB_KAT)} &bull; ${formatValue(props.DESA_KEL)}, Kec. ${formatValue(props.KECAMATAN)}</span>
@@ -159,20 +154,14 @@ export function renderLocationDrawerList() {
 
     state.renderedEntries.forEach(entry => {
         const props = entry.feature.properties || {};
-        const kategori = props.KATEGORI;
-        const dotClass =
-            kategori === "Sekolah"
-                ? "dot-sekolah"
-                : kategori === "Pariwisata"
-                    ? "dot-pariwisata"
-                    : "";
+        const subStyle = getSubCategoryStyle(props.SUB_KAT, props.KATEGORI);
 
         const li = document.createElement("li");
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "search-result-btn";
         btn.innerHTML = `
-            <span class="filter-dot ${dotClass}" aria-hidden="true"></span>
+            <span class="filter-dot" style="background-color:${subStyle.color};" aria-hidden="true"></span>
             <span class="search-result-text">
                 <span class="search-result-name">${formatValue(props.NAMA_OBJ)}</span>
                 <span class="search-result-meta">${formatValue(props.SUB_KAT)} &bull; Kec. ${formatValue(props.KECAMATAN)}</span>
@@ -368,9 +357,11 @@ export function renderSchoolTourismLayer(
 
         pointToLayer: function (feature, latlng) {
             const category = feature.properties ? feature.properties.KATEGORI : "";
+            const subCategory = feature.properties ? feature.properties.SUB_KAT : "";
             return L.marker(latlng, {
-                icon: createPointMarkerIcon(category),
-                category: category
+                icon: createPointMarkerIcon(category, subCategory),
+                category: category,
+                subCategory: subCategory
             });
         },
 
@@ -380,7 +371,11 @@ export function renderSchoolTourismLayer(
 
             layer.bindPopup(
                 function () {
-                    return createPopupContent(feature.properties, layer.getLatLng());
+                    return createPopupContent(
+                        feature.properties,
+                        layer.getLatLng(),
+                        feature._spatialMeta
+                    );
                 },
                 { maxWidth: 315 }
             );
@@ -493,6 +488,7 @@ export function initCategoryFilter() {
                 state.currentSubCategory,
                 this.value
             );
+            renderKecamatanThematicLayer();
 
             if (this.value !== "Semua") {
                 const bounds = schoolTourismGroup.getBounds();
@@ -568,6 +564,7 @@ export function initCategoryFilter() {
             }
 
             renderSchoolTourismLayer("Semua", "", "Semua", "Semua");
+            renderKecamatanThematicLayer();
 
             if (state.initialBounds && state.initialBounds.isValid()) {
                 map.fitBounds(state.initialBounds, { padding: [30, 30], animate: true });
@@ -672,6 +669,7 @@ export function initInteractiveStatCards() {
 
                 populateSubCategoryOptions(nextCategory);
                 renderSchoolTourismLayer(nextCategory, "", "Semua", "Semua");
+                renderKecamatanThematicLayer();
 
                 setTimeout(function () {
                     const bounds = schoolTourismGroup.getBounds();

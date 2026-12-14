@@ -7,7 +7,7 @@ import {
     COLORS,
     state,
     appHooks,
-    getMarkerColor,
+    getSubCategoryStyle,
     escapeHtml,
     showToast
 } from "./config.js";
@@ -290,7 +290,7 @@ export function renderDashboardCharts(payload) {
         const sortedSub = Array.from(subMap.entries()).sort((a, b) => b[1].count - a[1].count);
         const subLabels = sortedSub.map(item => item[0]);
         const subValues = sortedSub.map(item => item[1].count);
-        const subColors = sortedSub.map(item => getMarkerColor(item[1].kategori));
+        const subColors = sortedSub.map(item => getSubCategoryStyle(item[0], item[1].kategori).color);
 
         if (state.dashboardCharts.subkategori) {
             state.dashboardCharts.subkategori.destroy();

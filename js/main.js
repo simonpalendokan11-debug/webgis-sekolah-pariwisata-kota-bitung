@@ -5,7 +5,11 @@
  */
 
 import { COLORS, state, appHooks, debounce } from "./config.js";
-import { validatePointGeoJSON, validateBoundaryGeoJSON } from "./validator.js";
+import {
+    validatePointGeoJSON,
+    validateBoundaryGeoJSON,
+    validatePointsAgainstKecamatan
+} from "./validator.js";
 import {
     map,
     batasKabupatenGroup,
@@ -151,6 +155,28 @@ Promise.allSettled([
             }
 
             const data = spValidation.cleanData;
+
+            if (state.rawKecamatanData) {
+                const spatialValidation = validatePointsAgainstKecamatan(
+                    data,
+                    state.rawKecamatanData
+                );
+                state.validationReport = {
+                    ...spValidation,
+                    spatial: spatialValidation
+                };
+
+                if (spatialValidation.mismatchCount > 0 || spatialValidation.outsideCount > 0) {
+                    console.warn(
+                        `[GeoJSON Spatial Validator] ${spatialValidation.matchedCount}/${spatialValidation.totalChecked} objek sesuai poligon kecamatan (${spatialValidation.mismatchCount} berbeda kecamatan, ${spatialValidation.outsideCount} di luar poligon daratan).`,
+                        spatialValidation.warnings
+                    );
+                } else {
+                    console.info(
+                        `[GeoJSON Spatial Validator] Seluruh ${spatialValidation.matchedCount}/${spatialValidation.totalChecked} objek sesuai poligon batas kecamatan.`
+                    );
+                }
+            }
 
             // Pre-index teks pencarian satu kali untuk performa filter instan
             data.features.forEach(feature => {

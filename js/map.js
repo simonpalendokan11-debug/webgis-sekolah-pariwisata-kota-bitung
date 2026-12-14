@@ -8,8 +8,10 @@ import {
     MAP_ZOOM,
     COLORS,
     THEMATIC_CONFIG,
+    SUBCATEGORY_STYLES,
+    SUBCATEGORY_ORDER,
     state,
-    getMarkerColor,
+    getSubCategoryStyle,
     escapeHtml,
     formatValue,
     formatDistance,
@@ -150,9 +152,27 @@ export function showMapError(message) {
 }
 
 /**
+ * Membangun teks catatan zona perbatasan SIG jika koordinat objek berada
+ * di luar batas poligon RBI kecamatannya (selisih generalisasi batas).
+ */
+function buildSpatialBorderNoteText(spatialMeta) {
+    if (!spatialMeta || spatialMeta.status !== "border_offset") {
+        return "";
+    }
+    const attrKec = spatialMeta.attrKecamatan || "wilayah tercatat";
+    const spatialKec = spatialMeta.spatialKecamatan || "kecamatan berbatasan";
+    const distPart =
+        typeof spatialMeta.distanceToAttrMeters === "number" &&
+        Number.isFinite(spatialMeta.distanceToAttrMeters)
+            ? ` (~${spatialMeta.distanceToAttrMeters} m dari batas poligon RBI)`
+            : "";
+    return `Info Batas SIG: Tercatat di Kec. ${attrKec}; koordinat berada di zona perbatasan poligon ${spatialKec}${distPart}.`;
+}
+
+/**
  * Membuat konten HTML popup informasi objek berdasarkan atribut GeoJSON (aman dari XSS).
  */
-export function createPopupContent(properties, latlng) {
+export function createPopupContent(properties, latlng, spatialMeta = null) {
     const p = properties || {};
     const kategori = p.KATEGORI;
     const kabupaten = p.KABUPATEN_ || p.KABUPATEN;
@@ -202,6 +222,11 @@ export function createPopupContent(properties, latlng) {
         `;
     }
 
+    const borderNoteText = buildSpatialBorderNoteText(spatialMeta);
+    const borderNoteHtml = borderNoteText
+        ? `<div class="popup-border-note" role="note">${escapeHtml(borderNoteText)}</div>`
+        : "";
+
     return `
         <div class="popup-content">
             <div class="popup-header">
@@ -235,6 +260,7 @@ export function createPopupContent(properties, latlng) {
                         <td>${formatValue(kabupaten)}</td>
                     </tr>
                 </table>
+                ${borderNoteHtml}
                 ${routeSectionHtml}
             </div>
         </div>
@@ -334,6 +360,18 @@ export function openObjectDetailPanel(feature, latlng) {
         }
     }
 
+    const borderNoteEl = document.getElementById("detail-border-note");
+    if (borderNoteEl) {
+        const borderNoteText = buildSpatialBorderNoteText(feature._spatialMeta);
+        if (borderNoteText) {
+            borderNoteEl.textContent = borderNoteText;
+            borderNoteEl.hidden = false;
+        } else {
+            borderNoteEl.textContent = "";
+            borderNoteEl.hidden = true;
+        }
+    }
+
     const routeBtn = document.getElementById("detail-route-btn");
     if (routeBtn && objLatLng) {
         routeBtn.href = buildGoogleMapsRouteUrl(objLatLng.lat, objLatLng.lng);
@@ -351,6 +389,75 @@ export function closeObjectDetailPanel() {
     state.selectedDetailObject = null;
 }
 
+let activeFocusToken = 0;
+let activeMoveEndHandler = null;
+
+/**
+ * Menggerakkan kamera peta secara mulus (flyTo adaptif) ke koordinat tujuan,
+ * lalu menjalankan callback tepat setelah animasi selesai tanpa double jump.
+ */
+function smoothFlyToTarget(latlng, onArrive) {
+    const token = ++activeFocusToken;
+    if (activeMoveEndHandler) {
+        map.off("moveend", activeMoveEndHandler);
+        activeMoveEndHandler = null;
+    }
+
+    map.closePopup();
+    map.stop();
+
+    const targetLatLng = L.latLng(latlng);
+    const currentCenter = map.getCenter();
+    const distMeters = map.distance(currentCenter, targetLatLng);
+    const targetZoom = distMeters < 250 ? Math.max(map.getZoom(), 16) : 16;
+
+    const prefersReducedMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // Jika kamera sudah tepat di titik tujuan, langsung jalankan callback
+    if (distMeters < 15 && map.getZoom() >= targetZoom) {
+        if (typeof onArrive === "function") {
+            onArrive(token);
+        }
+        return;
+    }
+
+    if (prefersReducedMotion) {
+        map.setView(targetLatLng, targetZoom, { animate: false });
+        if (typeof onArrive === "function") {
+            onArrive(token);
+        }
+        return;
+    }
+
+    let duration = 0.55;
+    if (distMeters >= 6000) {
+        duration = 1.35;
+    } else if (distMeters >= 2000) {
+        duration = 1.1;
+    } else if (distMeters >= 400) {
+        duration = 0.85;
+    }
+
+    activeMoveEndHandler = function () {
+        activeMoveEndHandler = null;
+        if (token !== activeFocusToken) {
+            return;
+        }
+        if (typeof onArrive === "function") {
+            onArrive(token);
+        }
+    };
+
+    map.once("moveend", activeMoveEndHandler);
+    map.flyTo(targetLatLng, targetZoom, {
+        animate: true,
+        duration,
+        easeLinearity: 0.25
+    });
+}
+
 /**
  * Membuka popup mandiri untuk fitur yang sedang di luar filter aktif
  * sekaligus mengikat tombol "Lihat Detail Lengkap & Analisis".
@@ -358,36 +465,124 @@ export function closeObjectDetailPanel() {
 export function openStandaloneFeaturePopup(feature, latlng) {
     if (!feature || !latlng) return;
     closeObjectDetailPanel();
-    map.setView(latlng, 16, { animate: true });
 
-    const popup = L.popup({ maxWidth: 315 })
-        .setLatLng(latlng)
-        .setContent(createPopupContent(feature.properties || {}, latlng))
-        .openOn(map);
+    smoothFlyToTarget(latlng, function (token) {
+        if (token !== activeFocusToken) return;
 
-    const popupEl = popup.getElement();
-    if (popupEl) {
-        const detailBtn = popupEl.querySelector("[data-open-detail-btn]");
-        if (detailBtn) {
-            detailBtn.addEventListener("click", function () {
-                map.closePopup();
-                openObjectDetailPanel(feature, latlng);
-            });
+        const popup = L.popup({ maxWidth: 315 })
+            .setLatLng(latlng)
+            .setContent(createPopupContent(feature.properties || {}, latlng, feature._spatialMeta))
+            .openOn(map);
+
+        const popupEl = popup.getElement();
+        if (popupEl) {
+            const detailBtn = popupEl.querySelector("[data-open-detail-btn]");
+            if (detailBtn) {
+                detailBtn.addEventListener("click", function () {
+                    map.closePopup();
+                    openObjectDetailPanel(feature, latlng);
+                });
+            }
         }
+    });
+}
+
+/**
+ * Mengembalikan fragmen SVG ikon tengah (warna gelap) untuk pin marker & legenda.
+ */
+function getPinGlyphSvg(iconType) {
+    switch (iconType) {
+        case "school":
+            // Siluet gedung sekolah berbendera, jam bundar, jendela simetris, & pintu utama
+            return `
+                <path d="M20 9.4 V13.1" stroke="#111827" stroke-width="1.05" stroke-linecap="round"/>
+                <path d="M20 9.5 L23.5 10.9 L20 12.1 Z" fill="#111827"/>
+                <path d="M16.1 15.6 L20 12.6 L23.9 15.6 V23.6 H16.1 Z" fill="#111827"/>
+                <rect x="12.1" y="17.2" width="4.2" height="6.4" fill="#111827"/>
+                <rect x="23.7" y="17.2" width="4.2" height="6.4" fill="#111827"/>
+                <circle cx="20" cy="15.9" r="1.3" fill="#ffffff"/>
+                <rect x="18.8" y="20.6" width="2.4" height="3.1" fill="#ffffff"/>
+                <rect x="13.0" y="18.2" width="1.1" height="1.2" fill="#ffffff"/>
+                <rect x="14.6" y="18.2" width="1.1" height="1.2" fill="#ffffff"/>
+                <rect x="13.0" y="20.1" width="1.1" height="1.2" fill="#ffffff"/>
+                <rect x="14.6" y="20.1" width="1.1" height="1.2" fill="#ffffff"/>
+                <rect x="16.9" y="18.3" width="1.1" height="1.2" fill="#ffffff"/>
+                <rect x="22.0" y="18.3" width="1.1" height="1.2" fill="#ffffff"/>
+                <rect x="24.3" y="18.2" width="1.1" height="1.2" fill="#ffffff"/>
+                <rect x="25.9" y="18.2" width="1.1" height="1.2" fill="#ffffff"/>
+                <rect x="24.3" y="20.1" width="1.1" height="1.2" fill="#ffffff"/>
+                <rect x="25.9" y="20.1" width="1.1" height="1.2" fill="#ffffff"/>
+            `;
+        case "alam":
+            // Gunung kembar + matahari (Wisata Alam)
+            return `
+                <circle cx="24.5" cy="12.4" r="1.5" fill="#111827"/>
+                <path d="M11.8 22.8 L16.9 14.2 L20.5 20.1 L23.1 16.3 L28.2 22.8 Z" fill="#111827"/>
+                <path d="M16.9 14.2 L15.3 17.0 L16.9 16.3 L18.3 17.1 Z" fill="#ffffff"/>
+            `;
+        case "buatan":
+            // Bintang rekreasi / landmark (Wisata Buatan)
+            return `
+                <path d="M20 10.6 L22.1 15.0 L27.0 15.6 L23.4 18.9 L24.3 23.7 L20 21.3 L15.7 23.7 L16.6 18.9 L13.0 15.6 L17.9 15.0 Z" fill="#111827"/>
+            `;
+        case "edukasi":
+            // Kompas eksplorasi (Wisata Edukasi)
+            return `
+                <circle cx="20" cy="17.8" r="6.3" fill="none" stroke="#111827" stroke-width="1.65"/>
+                <path d="M23.5 14.3 L21.0 18.8 L16.5 21.3 L19.0 16.8 Z" fill="#111827"/>
+                <circle cx="20" cy="17.8" r="1.0" fill="#ffffff"/>
+            `;
+        case "religi":
+            // Monumen simbol religi pada alas (Wisata Religi)
+            return `
+                <path d="M18.7 10.9 H21.3 V14.5 H24.7 V17.0 H21.3 V22.1 H18.7 V17.0 H15.3 V14.5 H18.7 Z" fill="#111827"/>
+                <rect x="14.5" y="22.1" width="11.0" height="1.9" rx="0.6" fill="#111827"/>
+            `;
+        case "sejarah":
+            // Fasad pilar tugu/museum klasik (Wisata Sejarah)
+            return `
+                <path d="M12.3 15.3 L20 11.0 L27.7 15.3 Z" fill="#111827"/>
+                <rect x="13.4" y="16.0" width="13.2" height="1.2" fill="#111827"/>
+                <rect x="14.4" y="17.5" width="1.9" height="4.4" fill="#111827"/>
+                <rect x="19.05" y="17.5" width="1.9" height="4.4" fill="#111827"/>
+                <rect x="23.7" y="17.5" width="1.9" height="4.4" fill="#111827"/>
+                <rect x="12.5" y="22.1" width="15.0" height="1.7" rx="0.4" fill="#111827"/>
+            `;
+        default:
+            return `<circle cx="20" cy="17.8" r="4.2" fill="#111827"/>`;
     }
 }
 
 /**
- * Membuat ikon marker lingkaran kustom (mendukung MarkerCluster & spiderfy).
+ * Membangun SVG pin tetes air parametrik (lingkaran putih + ikon tematik + bayangan lengkung).
  */
-export function createPointMarkerIcon(category) {
-    const color = getMarkerColor(category);
+export function createPinSvg(style, width = 30, height = 38) {
+    const pinColor = (style && style.color) || COLORS.default;
+    const shadowColor = (style && style.shadow) || "#374151";
+    const glyphSvg = getPinGlyphSvg(style && style.icon);
+
+    return `
+        <svg viewBox="0 0 40 50" width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M13.2 44.6 Q20 48.3 26.8 44.6" fill="none" stroke="${shadowColor}" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M20 2.4 C11.38 2.4 4.4 9.38 4.4 18 C4.4 28.65 18.18 40.45 19.35 41.5 C19.72 41.83 20.28 41.83 20.65 41.5 C21.82 40.45 35.6 28.65 35.6 18 C35.6 9.38 28.62 2.4 20 2.4 Z" fill="${pinColor}" stroke="#ffffff" stroke-width="1.4" stroke-linejoin="round"/>
+            <circle cx="20" cy="17.8" r="10.4" fill="#ffffff"/>
+            ${glyphSvg}
+        </svg>
+    `;
+}
+
+/**
+ * Membuat ikon marker pin SVG kustom berdasarkan kategori & subkategori
+ * (mendukung MarkerCluster, spiderfy, dan Export PDF).
+ */
+export function createPointMarkerIcon(category, subCategory = "") {
+    const style = getSubCategoryStyle(subCategory, category);
     return L.divIcon({
         className: "custom-point-marker",
-        html: `<div class="point-dot" style="background-color:${color};"></div>`,
-        iconSize: [15, 15],
-        iconAnchor: [7.5, 7.5],
-        popupAnchor: [0, -9]
+        html: `<div class="point-pin-wrap">${createPinSvg(style, 30, 38)}</div>`,
+        iconSize: [30, 38],
+        iconAnchor: [15, 32],
+        popupAnchor: [0, -31]
     });
 }
 
@@ -439,7 +634,7 @@ export function createClusterGroup() {
 }
 
 /**
- * Memfokuskan peta ke objek terpilih dan membuka popup tunggalnya.
+ * Memfokuskan peta secara mulus (flyTo) ke objek terpilih dan membuka popup tunggalnya.
  */
 export function focusObjectOnMap(entry) {
     if (!entry || !entry.layer) {
@@ -453,19 +648,30 @@ export function focusObjectOnMap(entry) {
     const latlng = entry.layer.getLatLng();
     closeObjectDetailPanel();
 
-    if (
-        state.isClusteringEnabled &&
-        state.activeClusterGroup &&
-        typeof state.activeClusterGroup.zoomToShowLayer === "function"
-    ) {
-        state.activeClusterGroup.zoomToShowLayer(entry.layer, function () {
-            map.setView(latlng, Math.max(map.getZoom(), 16), { animate: true });
+    smoothFlyToTarget(latlng, function (token) {
+        if (token !== activeFocusToken) return;
+
+        // Jika marker sudah terlihat di peta, langsung buka popup tanpa gerakan tambahan
+        if (map.hasLayer(entry.layer)) {
             entry.layer.openPopup();
-        });
-    } else {
-        map.setView(latlng, 16, { animate: true });
-        entry.layer.openPopup();
-    }
+            return;
+        }
+
+        // Hanya panggil zoomToShowLayer jika marker masih tergabung dalam cluster/spiderfy
+        if (
+            state.isClusteringEnabled &&
+            state.activeClusterGroup &&
+            typeof state.activeClusterGroup.zoomToShowLayer === "function" &&
+            schoolTourismGroup.hasLayer(state.activeClusterGroup)
+        ) {
+            state.activeClusterGroup.zoomToShowLayer(entry.layer, function () {
+                if (token !== activeFocusToken) return;
+                entry.layer.openPopup();
+            });
+        } else {
+            entry.layer.openPopup();
+        }
+    });
 
     if (window.innerWidth <= 768) {
         const mapEl = document.getElementById("map");
@@ -542,6 +748,23 @@ export function updateLegendContent() {
         `;
     }
 
+    const renderLegendPinItems = keys =>
+        keys
+            .map(key => {
+                const st = SUBCATEGORY_STYLES[key];
+                if (!st) return "";
+                return `
+                    <div class="legend-item legend-pin-item">
+                        <span class="legend-pin-icon" aria-hidden="true">${createPinSvg(st, 17, 21)}</span>
+                        <span>${escapeHtml(st.label)}</span>
+                    </div>
+                `;
+            })
+            .join("");
+
+    const schoolLegendHtml = renderLegendPinItems(SUBCATEGORY_ORDER.Sekolah);
+    const tourismLegendHtml = renderLegendPinItems(SUBCATEGORY_ORDER.Pariwisata);
+
     state.legendContainer.classList.toggle("is-collapsed", state.isLegendCollapsed);
     state.legendContainer.innerHTML = `
         <div class="legend-header-row">
@@ -549,14 +772,16 @@ export function updateLegendContent() {
             <button type="button" id="legend-toggle-btn" class="legend-toggle-btn" aria-expanded="${String(!state.isLegendCollapsed)}" title="${state.isLegendCollapsed ? "Perluas Legenda" : "Perkecil Legenda"}">${state.isLegendCollapsed ? "+" : "&minus;"}</button>
         </div>
         <div class="legend-body">
-            <div class="legend-item">
-                <span class="legend-marker legend-marker-sekolah" aria-hidden="true"></span>
-                <span>Fasilitas Sekolah</span>
+            <div class="legend-subtitle">Fasilitas Sekolah</div>
+            <div class="legend-subgrid">
+                ${schoolLegendHtml}
             </div>
-            <div class="legend-item">
-                <span class="legend-marker legend-marker-pariwisata" aria-hidden="true"></span>
-                <span>Objek Pariwisata</span>
+            <div class="legend-divider"></div>
+            <div class="legend-subtitle">Objek Pariwisata</div>
+            <div class="legend-subgrid">
+                ${tourismLegendHtml}
             </div>
+            <div class="legend-divider"></div>
             <div class="legend-item">
                 <span class="legend-line legend-line-kecamatan" aria-hidden="true"></span>
                 <span>Batas Kecamatan</span>
@@ -606,52 +831,78 @@ export function renderKecamatanThematicLayer() {
 
     batasKecamatanGroup.clearLayers();
     const isThematicActive = state.currentThematicMode !== "none";
+    const selectedKecKey =
+        state.currentKecamatan && state.currentKecamatan !== "Semua"
+            ? String(state.currentKecamatan).trim().toLowerCase()
+            : "";
+
+    const getFeatureBaseStyle = feature => {
+        const p = feature.properties || {};
+        const namaKec = String(p.NAMOBJ || "").trim();
+        const kabName = String(p.WADMKK || "").trim().toLowerCase();
+        const stat = state.kecamatanStatsMap.get(namaKec.toLowerCase()) || {
+            total: 0,
+            sekolah: 0,
+            pariwisata: 0
+        };
+        const isBitung = kabName === "kota bitung" || stat.total > 0;
+        const isSelected = selectedKecKey !== "" && namaKec.toLowerCase() === selectedKecKey;
+
+        if (!isThematicActive) {
+            if (isSelected) {
+                return {
+                    color: "#1d4ed8",
+                    weight: 2.8,
+                    dashArray: null,
+                    opacity: 0.95,
+                    fillColor: "#2563eb",
+                    fillOpacity: 0.12
+                };
+            }
+            return {
+                color: COLORS.kecamatan,
+                weight: 1.5,
+                dashArray: "6 4",
+                opacity: selectedKecKey ? 0.52 : 0.8,
+                fillColor: "#14b8a6",
+                fillOpacity: selectedKecKey ? 0.02 : 0.04
+            };
+        }
+
+        if (!isBitung) {
+            return {
+                color: "#94a3b8",
+                weight: 1,
+                dashArray: "4 4",
+                opacity: 0.45,
+                fillColor: "#cbd5e1",
+                fillOpacity: 0.03
+            };
+        }
+
+        const metricValue = stat[state.currentThematicMode] || 0;
+        if (isSelected) {
+            return {
+                color: "#1d4ed8",
+                weight: 3,
+                opacity: 0.96,
+                fillColor: getThematicColor(metricValue, state.currentThematicMode),
+                fillOpacity: 0.68
+            };
+        }
+        return {
+            color: "#0f172a",
+            weight: 1.4,
+            opacity: selectedKecKey ? 0.55 : 0.78,
+            fillColor: getThematicColor(metricValue, state.currentThematicMode),
+            fillOpacity: selectedKecKey ? 0.3 : 0.52
+        };
+    };
 
     L.geoJSON(state.rawKecamatanData, {
         pane: "batasPane",
         renderer: batasCanvasRenderer,
-        style: function (feature) {
-            const p = feature.properties || {};
-            const namaKec = String(p.NAMOBJ || "").trim();
-            const kabName = String(p.WADMKK || "").trim().toLowerCase();
-            const stat = state.kecamatanStatsMap.get(namaKec.toLowerCase()) || {
-                total: 0,
-                sekolah: 0,
-                pariwisata: 0
-            };
-            const isBitung = kabName === "kota bitung" || stat.total > 0;
-
-            if (!isThematicActive) {
-                return {
-                    color: COLORS.kecamatan,
-                    weight: 1.5,
-                    dashArray: "6 4",
-                    opacity: 0.8,
-                    fillColor: "#14b8a6",
-                    fillOpacity: 0.04
-                };
-            }
-
-            if (!isBitung) {
-                return {
-                    color: "#94a3b8",
-                    weight: 1,
-                    dashArray: "4 4",
-                    opacity: 0.45,
-                    fillColor: "#cbd5e1",
-                    fillOpacity: 0.03
-                };
-            }
-
-            const metricValue = stat[state.currentThematicMode] || 0;
-            return {
-                color: "#0f172a",
-                weight: 1.4,
-                opacity: 0.78,
-                fillColor: getThematicColor(metricValue, state.currentThematicMode),
-                fillOpacity: 0.52
-            };
-        },
+        style: getFeatureBaseStyle,
         onEachFeature: function (feature, layer) {
             const p = feature.properties || {};
             const namaKec = String(p.NAMOBJ || "").trim();
@@ -719,19 +970,18 @@ export function renderKecamatanThematicLayer() {
 
             layer.on("mouseover", function () {
                 if (isBitung) {
+                    const isSelected =
+                        selectedKecKey !== "" && namaKec.toLowerCase() === selectedKecKey;
                     this.setStyle({
-                        weight: 2.6,
-                        fillOpacity: isThematicActive ? 0.72 : 0.16
+                        weight: isSelected ? 3.2 : 2.6,
+                        fillOpacity: isThematicActive ? 0.72 : isSelected ? 0.18 : 0.14
                     });
                 }
             });
 
             layer.on("mouseout", function () {
                 if (isBitung) {
-                    this.setStyle({
-                        weight: isThematicActive ? 1.4 : 1.5,
-                        fillOpacity: isThematicActive ? 0.52 : 0.04
-                    });
+                    this.setStyle(getFeatureBaseStyle(feature));
                 }
             });
         }
